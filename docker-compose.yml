@@ -1,0 +1,99 @@
+services:
+  vllm-custom:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BUILD_JOBS: 16
+    image: vllm-custom:0.17.1-cu130
+    container_name: vllm-custom
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    gpus: all
+    shm_size: "64gb"
+    ipc: host
+    env_file: .env
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    environment:
+      MODEL_ID: ${MODEL_ID:-openai/gpt-oss-120b}
+      MODEL_NAME: ${MODEL_NAME:-gpt-oss-120b}
+      CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
+      HF_HOME: /root/.cache/huggingface
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+      TIKTOKEN_ENCODINGS_BASE: /opt/patches
+      VLLM_MXFP4_BACKEND: ${VLLM_MXFP4_BACKEND:-marlin}
+      VLLM_FASTSAFETENSORS_NOGDS: ${VLLM_FASTSAFETENSORS_NOGDS:-1}
+      VLLM_MARLIN_USE_ATOMIC_ADD: ${VLLM_MARLIN_USE_ATOMIC_ADD:-1}
+      CUDA_DEVICE_MAX_CONNECTIONS: ${CUDA_DEVICE_MAX_CONNECTIONS:-1}
+      PYTORCH_ALLOC_CONF: ${PYTORCH_ALLOC_CONF:-expandable_segments:True}
+    volumes:
+      - ${HOME}/.cache/huggingface:/root/.cache/huggingface      
+    command:
+      - --served-model-name
+      - ${MODEL_NAME:-gpt-oss-120b}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --quantization
+      - mxfp4
+      - --load-format
+      - fastsafetensors
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - openai
+      - --reasoning-parser
+      - openai_gptoss
+      - --gpu-memory-utilization
+      - "0.70"
+      - --kv-cache-dtype
+      - fp8
+      - --enable-prefix-caching
+      - --max-model-len
+      - "131072"
+      - --max-num-batched-tokens
+      - "32768"
+      - --max-num-seqs
+      - "16"
+      - --max-cudagraph-capture-size
+      - "32"
+
+# =============================================================================
+# Alternative configurations
+# =============================================================================
+
+  # Development mode - mounts local repos for live editing
+  vllm-dev:
+    extends:
+      service: vllm-custom
+    container_name: vllm-dev
+    volumes:
+      - ~/.cache/huggingface:/root/.cache/huggingface
+    environment:
+      MODEL_ID: ${MODEL_ID:-openai/gpt-oss-120b}
+      MODEL_NAME: ${MODEL_NAME:-gpt-oss-120b}
+      CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-0}
+      HF_HOME: /root/.cache/huggingface
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+      TIKTOKEN_ENCODINGS_BASE: /opt/patches
+      VLLM_MXFP4_BACKEND: ${VLLM_MXFP4_BACKEND:-marlin}
+      VLLM_FASTSAFETENSORS_NOGDS: ${VLLM_FASTSAFETENSORS_NOGDS:-1}
+      VLLM_MARLIN_USE_ATOMIC_ADD: ${VLLM_MARLIN_USE_ATOMIC_ADD:-1}
+      CUDA_DEVICE_MAX_CONNECTIONS: ${CUDA_DEVICE_MAX_CONNECTIONS:-1}
+      PYTORCH_ALLOC_CONF: ${PYTORCH_ALLOC_CONF:-expandable_segments:True}
+    # Override command to just start bash for development
+    command: ["bash"]
+    stdin_open: true
+    tty: true
+    profiles: 
+      - dev

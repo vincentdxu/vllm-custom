@@ -1,6 +1,4 @@
-# vLLM 0.17.0 / 0.17.1 Patches for DGX Spark (GB10 / SM121)
-
-[日本語版](README.ja.md)
+# Docker image based on vLLM 0.17.0 / 0.17.1 Patches for DGX Spark (GB10 / SM121) by namake-taro
 
 Patches to enable high-performance MXFP4 quantized inference on NVIDIA DGX Spark (GB10, SM121) with vLLM 0.17.0 / 0.17.1.
 
@@ -154,13 +152,85 @@ initialization incorrectly uses `tile_atom_to_shape_SFA`. Only affects CUTLASS_F
 
 ## Installation
 
-### Prerequisites
+There are two ways to set up the patched vLLM: using Docker (recommended) or manual installation.
+
+### Docker Setup (Recommended)
+
+This repository includes a `Dockerfile` and `docker-compose.yml` for containerized deployment.
+
+#### Prerequisites
+
+- Docker and Docker Compose
+- NVIDIA Docker runtime (nvidia-docker)
+- NVIDIA GPU with SM121 support (DGX Spark / GB10)
+
+#### Configuration
+
+Create or edit the `.env` file with your desired settings:
+
+```bash
+# Model Configuration
+MODEL_ID=openai/gpt-oss-120b
+MODEL_NAME=gpt-oss-120b
+
+# GPU Configuration
+CUDA_VISIBLE_DEVICES=0
+HF_HUB_OFFLINE=0
+
+# VLLM Runtime Settings
+VLLM_MXFP4_BACKEND=marlin
+VLLM_FASTSAFETENSORS_NOGDS=1
+VLLM_MARLIN_USE_ATOMIC_ADD=1
+CUDA_DEVICE_MAX_CONNECTIONS=1
+PYTORCH_ALLOC_CONF=expandable_segments:True
+```
+
+#### Building the Image
+
+```bash
+docker compose build
+```
+
+#### Running the Service
+
+**Production mode:**
+```bash
+docker compose up vllm-custom
+```
+
+**Development mode (interactive shell):**
+```bash
+docker compose up --profile dev vllm-dev
+```
+
+The container will:
+- Load the model specified in `MODEL_ID`
+- Apply both patches automatically
+- Expose the vLLM API on port 8000
+- Cache HuggingFace models in `~/.cache/huggingface`
+
+#### Docker Compose Services
+
+- **`vllm-custom`** (default): Production service for model serving with specified inference parameters
+- **`vllm-dev`** (dev profile): Development service with interactive bash shell for debugging and testing
+
+#### Docker Run
+docker compose run --entrypoint bash vllm-custom:0.17.1-cu130
+
+docker run -it --gpus all --rm \
+  -v /home/vincent/.cache/huggingface:/root/.cache/huggingface \
+  vllm-custom:0.17.1-cu130 \
+  bash
+
+### Manual Installation
+
+#### Prerequisites
 
 - NVIDIA DGX Spark (GB10 / SM121)
 - Python 3.12
 - CUDA 13.0
 
-### Step 1: Create venv and install vLLM
+#### Step 1: Create venv and install vLLM
 
 ```bash
 python3 -m venv ~/.python-vllm-custom
@@ -170,7 +240,7 @@ pip install vllm --extra-index-url https://wheels.vllm.ai/0.17.1/cu130 \
                  --extra-index-url https://download.pytorch.org/whl/cu130
 ```
 
-### Step 2: Install / upgrade dependencies
+#### Step 2: Install / upgrade dependencies
 
 ```bash
 # Upgrade NCCL (pip bundles 2.28.9 which has CUDAGraph + multi-node deadlock bug)
@@ -186,7 +256,7 @@ pip install fastsafetensors
 
 > **Note:** `huggingface_hub >= 1.6.0` causes Harmony parser errors with gpt-oss models. Pin to 1.5.0.
 
-### Step 3: Apply patches
+#### Step 3: Apply patches
 
 ```bash
 SITE=~/.python-vllm-custom/lib/python3.12/site-packages
@@ -199,7 +269,7 @@ patch -p0 < /path/to/patches/vllm_all.patch
 patch -p0 < /path/to/patches/flashinfer_cutlass_sfb_layout_fix.patch
 ```
 
-### Step 4: Clear caches
+#### Step 4: Clear caches
 
 ```bash
 rm -rf ~/.cache/flashinfer/
@@ -210,7 +280,7 @@ rm -rf /tmp/torchinductor_$(whoami)/
 
 > **Note:** Always clear caches before every `vllm serve` launch. Stale caches can cause infinite repetition loops in long-form generation even with a correct configuration.
 
-### Step 5: Multi-node setup (TP=2 only)
+#### Step 5: Multi-node setup (TP=2 only)
 
 Sync the entire venv to the remote node:
 
